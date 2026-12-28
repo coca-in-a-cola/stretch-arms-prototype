@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { bend, reaction } from './acting';
 import { Pool } from './pool';
-import { type GameEvent, Game, GAGS, HAZARD, loadProgress, resultActions, healthBarAlpha, PROGRESS_KEY, costOf, ULT, type Action, type Kind, type Actor, type Outcome } from './game';
+import { type GameEvent, Game, GAGS, HAZARD, loadProgress, resultActions, healthBarAlpha, PROGRESS_KEY, ULT, type Action, type Kind, type Actor, type Outcome } from './game';
 import { resolveShot, type Hittable, type Shot, type Vec3 } from './aim';
 import { LEVELS, BODY, SKIN_INSET, WINDUP, YARD_X, ALLEY_X, LAST_LEVEL, clampPan, pose, dogWalk, dogAscent, bodyOf, hittables, cameraFor, onLanding, type Cover, type BodyKind, type Skin } from './layout';
 import { FRIEND_MAD, THUG, friendPose, type FriendKind, type ThugKind } from './friends';
@@ -8,6 +9,7 @@ import './style.css';
 import { fitStage, screenToStage, ndcToScreen, stageToScreen } from './viewport';
 import { heraldView } from './heraldView';
 import { makeStreet } from './street';
+import { decorate } from './newYear';
 import { makeBar } from './bar';
 import { Stream, cardAt } from './ult';
 import { PROPS, PROP_KINDS, REACH_COST } from './props';
@@ -15,8 +17,9 @@ import { ragtimeScore } from './ragtime';
 import { LOOKS, greyscaleWorld, greyCanvas, greyColor } from './palette';
 import { armMetrics, restPose, punchPose, sideFor, drawArm as inkArm, type Avoid, type Pt } from './arm';
 import { sweepSegment, HitCooldownTracker, ContactHandTracker } from './gestures';
-import { reducedMotion, unlockAudio, sound, trickle, ragtime, settingsUi, bindSettings } from './preferences';
+import { reducedMotion, unlockAudio, sound, trickle, ragtime, settingsUi, bindSettings, newYear } from './preferences';
 import './stage.css';
+import './interface.css';
 
 let saved = loadProgress(() => null);
 try { saved = loadProgress(k => localStorage.getItem(k)); } catch { /* storage blocked: fresh progress */ }
@@ -83,11 +86,22 @@ function skyTexture(stops: readonly (readonly [number, string])[]) {
 const skies = { street: skyTexture(LOOKS.street.sky), bar: skyTexture(LOOKS.bar.sky) };
 const shownLevel = () => game.mode === 'menu' || game.mode === 'select' ? 1 : game.level;
 const isBar = (level = game.level) => LEVELS[level].look === 'bar';
+let holiday: ReturnType<typeof decorate> | undefined;
+const winterSky = skyTexture([[0, '#112342'], [.6, '#526f97'], [1, '#f4cad0']]);
 function applyLook(level: number) {
   const k = LEVELS[level].look, L = LOOKS[k];
   scene.background = skies[k]; (scene.fog as THREE.Fog).color.set(L.fog); (scene.fog as THREE.Fog).near = L.near; (scene.fog as THREE.Fog).far = L.far;
   hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2];
   sun.color.set(L.sun[0]); sun.intensity = L.sun[1]; sunAt = L.sunAt;
+  if (newYear) {
+    holiday ??= decorate(levelGroups);
+    const outdoors = k === 'street';
+    if (outdoors) scene.background = winterSky;
+    scene.fog!.color.set(outdoors ? '#90a9cc' : '#462e28');
+    hemi.color.set(outdoors ? '#b7d9ff' : '#ffebbc');
+    sun.color.set(outdoors ? '#93b9f4' : '#ffc581');
+  }
+  holiday?.show(newYear);
 }
 let sunAt: readonly [number, number, number] = LOOKS.bar.sunAt;
 scene.add(sun.target);
@@ -360,7 +374,7 @@ for (const c of laundry) { c.material = c.material.clone(); c.material.color.set
 function ringTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
   g.lineWidth = 20; g.strokeStyle = '#202320'; g.beginPath(); g.arc(64, 64, 44, 0, Math.PI * 2); g.stroke();
-  g.lineWidth = 11; g.strokeStyle = '#f45d96'; g.stroke(); g.fillStyle = '#202320'; g.font = '900 54px Arial'; g.textAlign = 'center'; g.fillText('!', 64, 83);
+  g.fillStyle = '#ffcb3e'; g.fill(); g.lineWidth = 8; g.strokeStyle = '#ff4936'; g.stroke(); g.fillStyle = '#201714'; g.font = '900 78px Arial'; g.textAlign = 'center'; g.fillText('!', 64, 91);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 const ring = ringTexture();
@@ -387,16 +401,12 @@ const cloudTex = overlayTexture(g => {
   g.strokeStyle = '#3d7fd6'; g.lineWidth = 6; for (const x of [96, 124, 152, 176]) { g.beginPath(); g.moveTo(x, 92); g.lineTo(x - 6, 116); g.stroke(); }
 });
 const protectedBadgeTex = overlayTexture(g => {
-  const w = 256, h = 84, r = 24;
-  g.beginPath(); g.roundRect(8, 8, w - 16, h - 16, r);
-  g.fillStyle = '#225530'; g.fill();
-  g.strokeStyle = '#0f2414'; g.lineWidth = 7; g.stroke();
-  g.beginPath(); g.roundRect(14, 14, w - 28, h - 28, r - 6);
-  g.strokeStyle = '#a3e8b0'; g.lineWidth = 3; g.stroke();
-  g.font = '900 32px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.strokeStyle = '#0f2414'; g.lineWidth = 5; g.strokeText('НЕ ТРОГАТЬ', w / 2, h / 2 + 1);
-  g.fillStyle = '#f0fff4'; g.fillText('НЕ ТРОГАТЬ', w / 2, h / 2 + 1);
-}, 256, 84);
+  g.beginPath(); g.arc(64,64,56,0,Math.PI*2);
+  g.fillStyle = '#fff9e2'; g.fill(); g.strokeStyle = '#202320'; g.lineWidth = 10; g.stroke();
+  g.beginPath(); g.moveTo(64,99);
+  g.bezierCurveTo(-15,45,43,13,64,47); g.bezierCurveTo(85,13,143,45,64,99);
+  g.fillStyle = '#de2148'; g.fill();
+}, 128, 128);
 const zzzTex = overlayTexture(g => { g.font = '900 54px Georgia'; g.lineWidth = 7; g.strokeStyle = '#1c1d1a'; g.fillStyle = '#9fd3ff'; [[30, 110, 1], [100, 72, .8], [170, 40, .6]].forEach(([x, y, k]) => { g.save(); g.translate(x, y); g.scale(k, k); g.strokeText('Z', 0, 0); g.fillText('Z', 0, 0); g.restore(); }); });
 /** A soft shaft of heavenly light for the dog's ascension. */
 const beamTex = overlayTexture(g => { const gr = g.createLinearGradient(0, 0, 0, 512); gr.addColorStop(0, 'rgba(255,240,170,0)'); gr.addColorStop(.25, 'rgba(255,240,170,.55)'); gr.addColorStop(1, 'rgba(255,240,170,.1)'); g.fillStyle = gr; g.beginPath(); g.moveTo(90, 0); g.lineTo(166, 0); g.lineTo(240, 512); g.lineTo(16, 512); g.closePath(); g.fill(); }, 256, 512);
@@ -418,7 +428,8 @@ const exits = new Map<number, Exit>();
 
 function makeView(t: Actor): ActorView {
   const c = bodyOf(t.kind, t.who); const group = new THREE.Group(), body = new THREE.Group(); group.add(body);
-  const geometry = new THREE.PlaneGeometry(c.w, c.h); geometry.translate(0, c.h / 2, 0);
+  const geometry = t.kind === 'enemy' ? new THREE.PlaneGeometry(c.w, c.h, 10, 14) : new THREE.PlaneGeometry(c.w, c.h);
+  geometry.translate(0, c.h / 2, 0);
   const skin = t.kind === 'enemy' && t.skin && (t.skin === 'walrus' || t.skin === 'bulldog') ? t.skin : undefined;
   const map = skin ? skins[skin] : t.kind === 'friend' ? friendFrames[t.who as FriendKind].idle : t.kind === 'thug' ? thugFrames[t.who as ThugKind].appear : textures[t.kind as BodyKind];
   const material = new THREE.MeshBasicMaterial({ map, alphaTest: .5, side: THREE.DoubleSide });
@@ -429,7 +440,7 @@ function makeView(t: Actor): ActorView {
   // Enemies square up toward the middle of the yard; the dog turns with its stroll.
   const view: ActorView = { kind: t.kind, group, body, sprite, flash: 0, sad: 0, skin, who: t.who, facing: t.kind === 'enemy' && t.x < 0 ? -1 : t.kind === 'thug' ? -(t.side ?? 1) : 1 };
   if (t.kind === 'friend') {
-    view.badge = overlay(protectedBadgeTex, .72, .24); body.add(view.badge);
+    view.badge = overlay(protectedBadgeTex, .44, .44); body.add(view.badge);
     if (t.who === 'drunk') { view.zzz = overlay(zzzTex, .7, .35); view.zzz.position.set(.45, c.h * .95, 0); body.add(view.zzz); }
   }
   if (t.kind === 'thug') {
@@ -443,7 +454,7 @@ function makeView(t: Actor): ActorView {
   }
   if (t.kind === 'dog') {
     view.halo = overlay(haloTex, .62, .31); body.add(view.halo);
-    view.badge = overlay(protectedBadgeTex, .64, .21); body.add(view.badge);
+    view.badge = overlay(protectedBadgeTex, .44, .44); body.add(view.badge);
     view.cloud = overlay(cloudTex, .8, .4); view.cloud.visible = false; body.add(view.cloud);
     view.beam = overlay(beamTex, 1.6, 6, 1); view.beam.visible = false; group.add(view.beam);
   }
@@ -460,7 +471,7 @@ const menuActors: Actor[] = [
 const visibleActors = () => game.mode === 'menu' || game.mode === 'select' ? menuActors : game.actors;
 
 /** Rubber-hose acting: idle bounce, peek, wind-up telegraph, hit flash, sad dog. Purely visual — pose() is the hitbox. */
-function syncActors(time: number) {
+function syncActors(time: number, dt = 0) {
   const visible = visibleActors(); const motion = !reducedMotion();
   for (const [id, view] of views) if (!visible.some(t => t.id === id)) {
     views.delete(id); const how = exits.get(id); exits.delete(id);
@@ -469,7 +480,7 @@ function syncActors(time: number) {
   for (const t of visible) {
     // Ids restart with every level: a view left over from another actor with the same id is rebuilt, never reused.
     const old = views.get(t.id), skin = t.kind === 'enemy' && t.skin && (t.skin === 'walrus' || t.skin === 'bulldog') ? t.skin : undefined;
-    if (old && (old.kind !== t.kind || old.skin !== skin)) { views.delete(t.id); disposeView(old); }
+    if (old && (old.kind !== t.kind || old.skin !== skin || old.who !== t.who)) { views.delete(t.id); disposeView(old); }
     const view = views.get(t.id) ?? makeView(t); const c = bodyOf(t.kind, t.who);
     const p = pose(game.level, t, motion);
     view.group.position.set(p.x, p.y, p.z);
@@ -478,31 +489,34 @@ function syncActors(time: number) {
     if (t.kind === 'enemy') {
       tint.setRGB(1.0, 0.88, 0.88);
       const isForeground = t.layer === 'foreground' || t.layer === undefined;
-      const left = t.deadline - t.age, wind = (motion && isForeground) ? THREE.MathUtils.clamp(1 - left / WINDUP, 0, 1) : 0;
-      const bounce = Math.abs(Math.sin(a * 4.2));
-      sx = 1 + (1 - bounce) * .05; sy = 1 - (1 - bounce) * .06 + bounce * .03; lift = bounce * .06; rot = Math.sin(a * 2.1) * .035;
-      if (wind > 0 && !view.wound && t.id > 0) { view.wound = true; sound('windup'); }
-      showFrame(view, wind > 0 ? frames.windup : textures.enemy);
+      const left = t.deadline - t.age;
+      const wind = isForeground ? THREE.MathUtils.clamp(1 - left / WINDUP, 0, 1) : 0;
+      const sinceHit = t.hurtAt === undefined ? Infinity : game.elapsed - t.hurtAt;
+      const act = reaction(t.skin, t.age, a, wind, sinceHit, motion);
+      bend(view.sprite.geometry, t.skin, act.lean, act.reach);
+      sx = 1 - act.stretch * .72; sy = 1 + act.stretch;
+      if (wind > 0 && !view.wound && t.id > 0) sound('windup');
+      view.wound = wind > 0;
+      showFrame(view, act.hurt ? frames.hurt : wind > 0 ? frames.windup : textures.enemy);
       if (wind > 0) {
-        // Wind-up: the drawn wrench-overhead pose, rocking back, puffing up, flushing red and trembling.
-        const tremble = Math.sin(time * 48) * .02 * wind;
-        rot = -view.facing * .08 * wind + tremble; sx *= 1 + .08 * wind; sy *= 1 + .1 * wind; lift = 0;
-        const pulse = .5 + .5 * Math.sin(time * 18); tint.setRGB(1, (1 - .45 * wind * pulse) * 0.88, (1 - .5 * wind * pulse) * 0.88);
+        rot = motion ? Math.sin(time * 36) * .012 * wind : 0;
+        tint.setRGB(1, .88 - .35 * wind, .88 - .47 * wind);
       }
       if (view.warning) {
-        const shown = t.id > 0 && isForeground && left < WINDUP * 1.6;
-        view.warning.visible = shown; view.warning.scale.setScalar(.38 + wind * .3 + (motion ? Math.sin(time * 14) * .03 : 0));
+        view.warning.visible = t.id > 0 && isForeground && left < WINDUP * 1.6;
+        view.warning.position.y = c.h * (view.skin ? SKIN_INSET[view.skin][3] : c.inset[3]) + .72;
+        view.warning.scale.setScalar(motion ? .61 + wind * .26 + Math.sin(time * 13) * .035 : .76);
       }
       if (view.stars) view.stars.visible = false;
       view.body.position.x = 0;
-      if (t.antic && motion) {
+      if (t.antic && motion && !act.hurt) {
         if (!view.antic && t.age > .45 && t.id > 0) { view.antic = true; const s = toScreen(barAnchor(view)); callout({ dance: 'ПЛЯШЕТ! БЕЙ!', sandwich: 'ОБЕДАЕТ! БЕЙ!', selfie: 'СЕЛФИ! БЕЙ!' }[t.antic], s.x, s.y - 20, 'combo'); }
         if (t.antic === 'dance') { const b = Math.abs(Math.sin(time * 9)); lift = b * .16; rot = Math.sin(time * 9) * .22; view.facing = Math.sin(time * 4.5) > 0 ? 1 : -1; sx *= 1 + (1 - b) * .08; sy *= 1 - (1 - b) * .08; }
         else if (t.antic === 'sandwich') { const chew = Math.abs(Math.sin(time * 11)); sy *= 1 - chew * .05; sx *= 1 + chew * .04; rot = .04; }
         else { rot = Math.sin(time * 1.5) * .05 - .06 * view.facing; lift = .03; }
       } else view.antic = false;
       if (t.blind && motion) { showFrame(view, frames.hurt); view.body.position.x = Math.sin(time * 5.5) * .2; rot = Math.sin(time * 7) * .16; lift = 0; } // pie in the face: staggering blind
-      if (view.knock) { view.knock = Math.max(0, view.knock - 1 / 60 * 1.5); lift += Math.sin(view.knock * Math.PI) * .9; rot += view.knock * .5 * view.facing; }
+      if (view.knock && motion) { view.knock = Math.max(0, view.knock - dt * 1.5); lift += Math.sin(view.knock * Math.PI) * .9; rot += view.knock * .5 * view.facing; }
       // Ult soaking: disgust — green about the gills, shuddering, shrinking away.
       const wet = t.wet ?? 0; view.wet = wet;
       if (wet > 0) {
@@ -515,10 +529,10 @@ function syncActors(time: number) {
       const walk = dogWalk(motion ? (t.id < 0 ? time : t.age) : 0, motion); view.facing = -walk.facing;
       if (walk.walking) { const hop = Math.abs(Math.sin(a * 11)); lift = hop * .09; sy = 1 + hop * .04; rot = Math.sin(a * 11) * .06; }
       else { const breathe = Math.sin(a * 2.6); sy = 1 + breathe * .025; sx = 1 - breathe * .012; rot = Math.sin(a * .9) * .03; }
-      view.sad = Math.max(0, view.sad - 1 / 60);
+      view.sad = Math.max(0, view.sad - dt);
       const sad = Math.min(1, view.sad);
       showFrame(view, sad > 0 ? frames.sad : walk.walking ? frames.walk : textures.dog);
-      if (sad > 0) { sy *= 1 - .12 * sad; sx *= 1 + .05 * sad; rot = Math.sin(time * 20) * .03 * sad; lift = 0; tint.setRGB(0.85, 0.95, 0.98); }
+      if (sad > 0) { sy *= 1 - .12 * sad; sx *= 1 + .05 * sad; rot = motion ? Math.sin(time * 20) * .03 * sad : 0; lift = 0; tint.setRGB(0.85, 0.95, 0.98); }
       const hx = .1 * view.facing;
       if (view.halo) {
         view.halo.position.set(hx, c.h * 1.0 + (motion ? Math.sin(time * 3 + t.id) * .04 : 0) - sad * .12, 0);
@@ -541,7 +555,7 @@ function syncActors(time: number) {
       const mad = t.mad ?? 0;
       showFrame(view, mad > 0 ? (mad > FRIEND_MAD * .5 ? ff.mad : ff.fury) : fp?.lantern && ff.lantern ? ff.lantern : ff.idle);
       if (fp) view.facing = fp.facing; // every friend is drawn facing right
-      if (mad > 0) { rot = Math.sin(time * 40) * .04; sx = 1.06; sy = .96; tint.setRGB(0.96, 0.92, 0.86); }
+      if (mad > 0) { rot = motion ? Math.sin(time * 40) * .04 : 0; sx = 1.06; sy = .96; tint.setRGB(0.96, 0.92, 0.86); }
       else if (fp?.walking) { const hop = Math.abs(Math.sin(a * 7)); lift = hop * .05; rot = Math.sin(a * 7) * .05; }
       else if (t.who === 'drunk') rot = Math.sin(a * .9) * .07; // swaying in his sleep
       else { const breathe = Math.sin(a * 2.6); sy = 1 + breathe * .02; }
@@ -556,15 +570,29 @@ function syncActors(time: number) {
       showFrame(view, striking ? tf.attack : tf.appear);
       const hop = Math.abs(Math.sin(a * 9)); lift = hop * .04; rot = Math.sin(a * 9) * .04;
       if (tele > 0 && motion) { rot += Math.sin(time * 50) * .03 * tele; tint.setRGB(1, (1 - .4 * tele * (.5 + .5 * Math.sin(time * 18))) * 0.88, (1 - .45 * tele) * 0.88); }
-      if (striking) { sx = 1.15; sy = 1.1; }
+      if (motion) {
+        const crouch = Math.sin(Math.PI * tele) * .09;
+        const lunge = THREE.MathUtils.smoothstep(t.age, THUG.attack, THUG.attack + .12);
+        sx += crouch + .15 * lunge; sy += .1 * lunge - crouch;
+        rot += view.facing * (crouch - .09 * lunge);
+      }
       if (view.warning) { view.warning.visible = t.age > .9; view.warning.scale.setScalar(.34 + tele * .26); }
       if (view.hole) view.hole.position.y = -p.y + .03;
     } else {
       rot = motion ? Math.sin(a * 1.6) * .04 : 0;
       if (t.kind === 'hat' && motion) { lift = Math.abs(Math.sin(a * 2.4)) * .05; rot = Math.sin(a * 2.4) * .08; } // the bowler twitches: pick me up
     }
-    if (view.flash > 0) { sx *= 1 + view.flash * .2; sy *= 1 - view.flash * .18; tint.setRGB(1, 1 - view.flash * .55, 1 - view.flash * .45); }
-    view.flash = Math.max(0, view.flash - .08);
+    if (view.badge) {
+      // Keep heart icons legible in the far lane and on small displays.
+      const distance = Math.max(1, camera.position.z - p.z);
+      const minScale = distance * Math.tan(camera.fov * Math.PI / 360) * 32 / Math.max(1, canvas.clientHeight);
+      view.badge.scale.setScalar(Math.max(.44, minScale));
+    }
+    if (view.flash > 0) {
+      if (motion && t.kind !== 'enemy') { sx *= 1 + view.flash * .2; sy *= 1 - view.flash * .18; }
+      tint.setRGB(1, 1 - view.flash * .55, 1 - view.flash * .45);
+    }
+    view.flash = Math.max(0, view.flash - dt / .19);
     view.body.position.y = lift; view.body.rotation.z = rot;
     view.sprite.scale.set(sx * view.facing, sy, 1);
     view.sprite.material.color.copy(tint);
@@ -575,6 +603,7 @@ function syncActors(time: number) {
 function animateLeaving(dt: number, time: number) {
   for (let i = leaving.length - 1; i >= 0; i--) {
     const d = leaving[i]; d.age += dt; const v = d.view, m = v.sprite.material;
+    if (v.warning) v.warning.visible = false;
     if (d.how === 'pancake') {
       // Flattened flat on the floor… then it peels off the ground like a sheet of paper and flutters away.
       showFrame(v, frames.ko); v.body.position.x = 0;
@@ -634,7 +663,7 @@ function burstTexture(word: string, fill: string, accent: string, spikes = 12) {
   g.closePath(); g.fillStyle = fill; g.fill(); g.lineWidth = 9; g.strokeStyle = '#151715'; g.stroke();
   g.beginPath(); for (let i = 0; i <= spikes * 2; i++) { const r = i % 2 ? 36 : 70, a = i / (spikes * 2) * Math.PI * 2 + .2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
   g.closePath(); g.fillStyle = accent; g.fill();
-  g.rotate(-.12); g.font = '900 46px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 8; g.strokeStyle = '#151715'; g.strokeText(word, 0, 2); g.fillStyle = '#fffbe8'; g.fillText(word, 0, 2);
+  g.rotate(-.12); g.font = '900 46px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 8; g.strokeStyle = '#151715'; g.strokeText(word, 0, 2, 238); g.fillStyle = '#fffbe8'; g.fillText(word, 0, 2, 238);
   return c;
 }
 const bursts: Record<string, HTMLCanvasElement> = {
@@ -1389,39 +1418,85 @@ addEventListener('pagehide', suspendPage);
 
 function button(id: string, handler: () => void) { document.getElementById(id)?.addEventListener('click', () => { unlockAudio(); sound('ui'); handler(); }); }
 function startLevel(level: number) { game.reduced = !motion(); if (game.start(level)) { for (const c of laundry) c.visible = true; drops2.length = 0; pan = 0; panVel = 0; lastMode = ''; damageNumbers.length = 0; pops.length = 0; shards.clear(); splats.length = 0; bits.clear(); constellations.length = 0; for (const id of [...hazardViews.keys()]) dropHazardView(id); document.querySelector('.iris')?.remove(); } renderUi(); }
-function chrome() { return '<div class="topline"><div class="brand"><span>↗</span> ДВОР ДА ДЕЛО</div><div class="tag">РУКИ ДЛИННЕЕ. ДЕНЬ ЛУЧШЕ.</div></div>'; }
+function poster() {
+  return `<div class="poster">
+    <div class="record">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="#ffca48" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6 5H2q0 7 6 7m10-7h4q0 7-6 7M6 3h12q0 13-6 13T6 3ZM12 16v5m-5 0h10"/>
+      </svg>Рекорд <b>${game.progress.best}</b>
+    </div>
+    <div class="cast" aria-hidden="true">
+      <div class="sunburst"></div>
+      <svg viewBox="0 0 100 100" fill="#fffdf4" stroke="#211c1a" stroke-width=".65">
+        <path id="spark" d="M13 16Q14 23 19 24Q14 25 13 32Q12 25 7 24Q12 23 13 16Z"/>
+        <use href="#spark" transform="translate(78 30) scale(.8)"/>
+        <use href="#spark" transform="translate(1 51) scale(.65)"/>
+        <path d="M75 12l6 -9 3 2 -8 8zm4 4 11 -4 1 4 -12 1z" fill="#ffcc43"/>
+      </svg>
+      <img class="fighter" src="${asset('bully.png')}" alt="">
+      <img class="pup" src="${asset('gen_dog_sit.png')}" alt="">
+    </div>
+    <section class="intro">
+      <div class="kicker">Двор да дело</div>
+      <h1>Длинные<br><em>руки</em></h1>
+      <p>Бей задир, пока они не спрятались. Бросай всё, что под рукой. Только пса не трогай!</p>
+      <div class="buttons"><button id="start" class="primary">Играть <i></i></button><button id="how" class="secondary">Как играть</button></div>
+    </section>
+  </div>`;
+}
+
+function instructions() {
+  const tips = game.touch ? [
+    'Проведи пальцем по задире, чтобы ударить.',
+    'Проведи по предмету, чтобы взять его. Для броска проведи по задире или отпусти палец над ним.',
+    'Веди палец к краю экрана, чтобы осмотреть улицу.',
+  ] : [
+    'Наведи курсор на задиру. Нажми левую кнопку мыши или пробел, чтобы ударить.',
+    'Возьми предмет правой кнопкой мыши или клавишей E. Прицелься и нажми ещё раз для броска.',
+    'Чтобы осмотреть улицу, нажимай стрелки или A и D. Можно подвести мышь к краю экрана.',
+  ];
+  ui.innerHTML = `<div class="shade"></div><section class="panel centerpanel help">
+    <h2>Как играть</h2>
+    ${tips.map(line => `<p>${line}</p>`).join('')}
+    <p><b>Береги сердца!</b> Увидишь «!» — бей первым. Не трогай друзей с сердечком, иначе потеряешь сердце и очки.</p>
+    <button id="close" class="primary">Понятно</button></section>`;
+  button('close', renderUi);
+}
 
 function renderUi() {
   if (game.mode !== 'play') { contactTracker.reset(); touchDrag = null; canvas.dataset.touching = 'false'; }
   const mode = game.mode;
   if (mode !== lastMode) { lastMode = mode; resize(); }
   applyLook(shownLevel());
+  app.dataset.newYear = String(newYear);
   showLevelGroup();
   app.dataset.mode = mode; app.dataset.level = String(game.level);
   if (mode === 'menu') {
-    ui.innerHTML = chrome() + '<section class="panel"><div class="eyebrow">Потасовка на резиновых руках</div><h1>ДЛИННЫЕ<br><em>РУКИ.</em></h1><p>Сначала бар, потом улица. Задиры прячутся за пианино, стойкой, бочками и заборами, высовываются и замахиваются. Тянись, бей, бросай всё, что под рукой. Пса с нимбом не трогай.</p><div class="buttons"><button id="start" class="primary">В БАР →</button><button id="how" class="secondary">КАК ИГРАТЬ?</button></div><div class="fine">Без беготни. Только ловкость рук.</div></section><div class="stamp">100%<b>РАЗМАХ</b>0% СЕРЬЁЗНОСТИ</div><div class="footer"><span>БАР «ДЛИННЫЕ РУКИ» · УЛИЦА</span><span>РЕКОРД: ' + game.progress.best + ' / РЕЗИНОВЫЕ РУКИ 1930-х</span></div>';
+    ui.innerHTML = poster();
     button('start', () => { game.mode = 'select'; renderUi(); });
-    button('how', () => {
-      const controls = game.touch ? 'Веди рукой: по врагу — удар, по предмету — захват. С предметом проведи по врагу или отпусти над ним — бросок! Веди к краю улицы для движения камеры.' : 'ЛКМ / пробел — удар. ПКМ / E — хватай предмет, затем бросай: он летит сам, по дуге. Улица широкая: стрелки, A/D, мышь у края экрана — камера едет.';
-      ui.innerHTML += '<div class="shade"></div><section class="panel centerpanel"><span class="note">ПАМЯТКА ДЛИННОРУКОГО</span><h2>Целься. Тянись.<br>Не трогай пса.</h2><p>Кулак летит ровно туда, куда ты целишься. Задиры прячутся за укрытиями — бей, когда высунутся. У каждого своя полоска здоровья. Промах тоже тратит силы.</p><p>' + controls + ' Пёс с нимбом — неприкосновенный.</p><button id="close" class="primary">ПОНЯТНО →</button></section>';
-      button('close', renderUi);
-    });
+    button('how', instructions);
   } else if (mode === 'select') {
-    ui.innerHTML = chrome() + '<div class="shade"></div><section class="panel centerpanel"><div class="eyebrow">Выбери свой размах</div><h2>КУДА<br>СЕГОДНЯ?</h2><div class="levels"><button id="level1" class="primary level"><span>01 / БАР «ДЛИННЫЕ РУКИ»<br><small>' + LEVELS[1].goal + ' посетителей · ведите себя прилично</small></span><b>↗</b></button><button id="level2" class="secondary level"><span>02 / УЛИЦА: ДВОР И ПЕРЕУЛОК<br><small>' + LEVELS[2].goal + ' задир · широкая панорама, крути камеру</small></span><b>↗</b></button></div><div class="buttons"><button id="back" class="secondary">← НАЗАД</button></div></section>';
+    ui.innerHTML = `<div class="shade"></div><section class="panel centerpanel">
+      <h2>Выбери уровень</h2>
+      <div class="levels">
+        <button id="level1" class="primary level"><span>01. Бар «Длинные руки»<small>${LEVELS[1].goal} задир и одна шляпа с секретом.</small></span></button>
+        <button id="level2" class="secondary level"><span>02. Улица<small>Во дворе и переулке тебя ждут ${LEVELS[2].goal} задиры.</small></span></button>
+      </div>
+      <div class="buttons"><button id="back" class="secondary">Назад</button></div></section>`;
     button('level1', () => startLevel(1));
     button('level2', () => startLevel(2));
     button('back', () => { game.mode = 'menu'; renderUi(); });
   } else {
-    const mobileControls = game.touch ? '' : '<div class="controls"><button id="punch" class="primary">УДАР ↗<small>ЛКМ / ПРОБЕЛ · 24 СИЛЫ</small></button><button id="grab" class="secondary">ХВАТАЙ ◎<small>ПКМ / E · 12 СИЛ</small></button></div>';
-    ui.innerHTML = '<div class="hud"><div class="hudbox"><div id="hearts" class="hearts"></div><div class="energy"><i id="energy"></i></div><div class="small" style="margin-top:6px">СИЛЫ <span id="stamina"></span></div></div><div class="hudbox"><div class="small">ТВОЙ СЧЁТ</div><div id="score" class="score"></div><div id="combo" class="small"></div></div><button id="pause" class="pause" aria-label="Пауза">Ⅱ</button></div><div id="ultmeter" class="ultmeter" hidden><b>УЛЬТА</b><span><i id="ultfill"></i></span></div><div id="progress" class="progress"></div><div class="crosshair"></div><div id="message" class="message" role="status"></div>' + (LEVELS[game.level].pan > 0 ? '<div id="panL" class="panhint left" aria-hidden="true"><b>◀</b><span></span></div><div id="panR" class="panhint right" aria-hidden="true"><b>▶</b><span></span></div>' : '') + mobileControls;
+    const mobileControls = game.touch ? '' : '<div class="controls"><button id="punch" class="primary">Удар<small>ЛКМ / пробел · −24</small></button><button id="grab" class="secondary">Взять</button></div>';
+    ui.innerHTML = '<div class="hud"><div class="hudbox"><div id="hearts" class="hearts"></div><div class="energy"><i id="energy"></i></div><div class="small" style="margin-top:6px">СИЛЫ <span id="stamina"></span></div></div><div class="hudbox"><div id="score" class="score"></div><div id="combo" class="small"></div></div><button id="pause" class="pause" aria-label="Пауза"><i aria-hidden="true"></i></button></div><div id="ultmeter" class="ultmeter" hidden><b>УЛЬТА</b><span><i id="ultfill"></i></span></div><div id="progress" class="progress"></div><div class="crosshair"></div><div id="message" class="message" role="status"></div>' + (LEVELS[game.level].pan > 0 ? '<div id="panL" class="panhint left" aria-hidden="true"><b></b><span></span></div><div id="panR" class="panhint right" aria-hidden="true"><b></b><span></span></div>' : '') + mobileControls;
     button('punch', () => perform('punch'));
     button('grab', () => perform('grab'));
     button('pause', () => { game.pause(); renderUi(); });
     if (mode === 'pause' || mode === 'result') {
       const result = mode === 'result', won = result && game.won;
-      const actions = result ? resultActions(game) : [{ id: 'resume', label: 'ПРОДОЛЖИТЬ →', primary: true }, { id: 'autowin', label: 'АВТО-ПОБЕДА ⚡', primary: false }, { id: 'select', label: 'ВЫБОР УРОВНЯ', primary: false }];
-      const after = !won ? 'Ещё попытка — все сердца снова с тобой.' : game.level < LAST_LEVEL ? 'Открыта улица: двор и переулок на одной широкой панораме.' : 'Улица чиста. Бар открыт до утра.';
-      ui.innerHTML += '<div class="shade"></div><section class="panel centerpanel"><span class="note">' + (result ? (won ? 'ПОРЯДОК НАВЕДЁН' : 'БЫВАЕТ И ТАК') : 'РУКИ НА ПЕРЕРЫВЕ') + '</span><h2>' + (result ? (won ? 'КРАСИВО<br>РАЗОБРАЛСЯ!' : 'НЕ ТОТ<br>РАЗМАХ.') : 'ВЫДОХНИ.<br>ЗАДИРЫ ПОДОЖДУТ.') + '</h2><p>' + (result ? 'Счёт: <b>' + game.score + '</b> · Рекорд: ' + game.progress.best + '<br>' + after : 'Время остановилось. Ни один задира не ударит исподтишка.') + '</p><div class="buttons">' + actions.map(a => `<button id="${a.id}" class="${a.primary ? 'primary' : 'secondary'}">${a.label}</button>`).join('') + '</div></section>';
+      const actions = result ? resultActions(game) : [{ id: 'resume', label: 'ПРОДОЛЖИТЬ', primary: true }, { id: 'autowin', label: 'АВТОПОБЕДА', primary: false }, { id: 'select', label: 'ВЫБОР УРОВНЯ', primary: false }];
+      const after = !won ? 'Ещё попытка — все сердца снова с тобой.' : game.level < LAST_LEVEL ? 'Дальше — двор и переулок.' : 'Улица чиста. Бар открыт до утра.';
+      ui.innerHTML += '<div class="shade"></div><section class="panel centerpanel"><span class="note">' + (result ? (won ? 'ПОРЯДОК НАВЕДЁН' : 'БЫВАЕТ И ТАК') : LEVELS[game.level].name) + '</span><h2>' + (result ? (won ? 'КРАСИВО<br>РАЗОБРАЛСЯ!' : 'НЕ ТОТ<br>РАЗМАХ.') : 'Пауза') + '</h2><p>' + (result ? 'Счёт: <b>' + game.score + '</b> · Рекорд: ' + game.progress.best + '<br>' + after : 'Задиры подождут.') + '</p><div class="buttons">' + actions.map(a => `<button id="${a.id}" class="${a.primary ? 'primary' : 'secondary'}">${a.label}</button>`).join('') + '</div></section>';
       button('resume', () => { game.pause(); renderUi(); });
       button('autowin', () => { game.pause(); game.winNow(); renderUi(); });
       button('next', () => startLevel(game.level + 1));
@@ -1457,14 +1532,16 @@ function toScreen(p: Vec3) {
  * A screen point that free-aim would actually resolve to this actor right now (hitbox sampled top-down,
  * occlusion respected). Published for accessibility tooling and tests; null when fully behind cover.
  */
-function clickablePoint(t: Actor) {
+function clickablePoint(t: Actor, hits = currentHittables()) {
   const c = bodyOf(t.kind, t.who); const p = pose(game.level, t, motion()); const [l, r, b, tp] = t.kind === 'enemy' && t.skin ? SKIN_INSET[t.skin] : c.inset;
   const rect = canvas.getBoundingClientRect();
   for (const fy of [.8, .65, .9, .5, .35]) for (const fx of [.5, .38, .62]) {
     const world = { x: p.x - c.w / 2 + c.w * (l + (r - l) * fx), y: p.y + c.h * (b + (tp - b) * fy), z: p.z };
     const s = toScreen(world);
-    const shot = screenShot(s.x, s.y);
-    if (shot?.id === t.id) return { x: Math.round(s.x), y: Math.round(s.y) };
+    const ndc = screenToStage(rect, s);
+    if (!ndc) continue;
+    const ray = aimRay(new THREE.Vector2(ndc.ndcX, ndc.ndcY));
+    if (resolveShot(ray.origin, ray.direction, hits).id === t.id) return { x: Math.round(s.x), y: Math.round(s.y) };
   }
   return null;
 }
@@ -1472,16 +1549,17 @@ function clickablePoint(t: Actor) {
 let lastAim = '';
 function updateHud() {
   const enemies = game.actors.filter(t => t.kind === 'enemy');
-  const labels = enemies.map(t => (t.x < -.5 ? 'слева' : t.x > .5 ? 'справа' : 'в центре') + (t.layer === 'foreground' ? ' (за укрытием рядом)' : t.layer === 'background' ? ' (в окне)' : ' (за забором)'));
+  const labels = enemies.map(t => (t.x < pan - .5 ? 'слева' : t.x > pan + .5 ? 'справа' : 'в центре') + (t.layer === 'foreground' ? ' вблизи' : t.layer === 'background' ? ' вдали' : ' за укрытием'));
   canvas.setAttribute('aria-label', `Уровень ${game.level}. Задиры: ${labels.join(', ') || 'нет'}. ${game.touch ? 'Веди рукой: по врагу — удар, по предмету — захват. С предметом проведи по врагу или отпусти над ним — бросок.' : 'Наведи прицел, затем нажми Удар.'}`);
-  const aim = JSON.stringify(game.mode === 'play' ? game.actors.map(t => ({ id: t.id, kind: t.kind, layer: t.layer, frame: views.get(t.id)?.frame ?? null, at: (t.kind !== 'enemy' || t.age >= .4) ? clickablePoint(t) : null })) : []);
+  const hits = currentHittables();
+  const aim = JSON.stringify(game.mode === 'play' ? game.actors.map(t => ({ id: t.id, kind: t.kind, layer: t.layer, frame: views.get(t.id)?.frame ?? null, at: (t.kind !== 'enemy' || t.age >= .4) ? clickablePoint(t, hits) : null })) : []);
   if (aim !== lastAim) { lastAim = aim; canvas.dataset.aim = aim; }
-  const set = (id: string, text: string) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  const set = (id: string, text: string) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
   set('hearts', '♥'.repeat(Math.max(0, game.hp)) + '♡'.repeat(5 - Math.max(0, game.hp)));
   set('stamina', Math.floor(game.stamina) + '');
   set('score', game.score.toString().padStart(5, '0'));
-  set('combo', game.combo > 1 ? 'КОМБО ×' + game.combo : 'ДАЙ ИМ РАЗМАХ');
-  set('progress', `${isBar() ? 'БАР' : 'УЛИЦА'} / ${game.defeated} ИЗ ${game.goal} ЗАДИР`);
+  set('combo', game.combo > 1 ? 'КОМБО ×' + game.combo : 'ОЧКИ');
+  set('progress', `${isBar() ? 'БАР' : 'УЛИЦА'} / ${game.defeated} ИЗ ${game.goal}`);
   updatePanHints();
   const meter = document.getElementById('ultmeter'); if (meter) { meter.hidden = !game.ultActive; const f = document.getElementById('ultfill'); if (f) f.style.width = Math.round(game.ult.meter * 100) + '%'; }
   // Published for players' assistive tools and the production check: where a thrown hat would land on the counter.
@@ -1502,7 +1580,13 @@ function updateHud() {
   }
   set('message', game.message);
   const energy = document.getElementById('energy'); if (energy) energy.style.width = game.stamina + '%';
-  const grab = document.getElementById('grab'); if (grab) grab.innerHTML = game.held ? 'БРОСАЙ ↗<small>' + PROPS[game.held].name.toUpperCase() + ' · ' + costOf('grab', true, game.held) + ' СИЛ</small>' : 'ХВАТАЙ ◎<small>ПКМ / E · ' + REACH_COST + ' СИЛ</small>';
+  const grab = document.getElementById('grab');
+  if (grab && grab.dataset.held !== held) {
+    grab.dataset.held = held;
+    grab.innerHTML = game.held
+      ? `Бросить<small>${PROPS[game.held].name}<br>ПКМ / E · −${PROPS[game.held].throw}</small>`
+      : `Взять<small>ПКМ / E · −${REACH_COST}</small>`;
+  }
 }
 
 /**
@@ -1631,10 +1715,10 @@ function drawHealthBars(g: CanvasRenderingContext2D, dt: number, ink: number) {
     const d = damageNumbers[i]; d.age += dt; if (d.age > 1) { damageNumbers.splice(i, 1); continue; }
     const p = toScreen({ x: d.x, y: d.y + d.age * .7, z: d.z }), q = toScreen({ x: d.x + 1, y: d.y, z: d.z }), unit = Math.abs(q.x - p.x);
     const pop = d.age < .12 ? .6 + d.age / .12 * .6 : 1.2 - Math.min(.2, (d.age - .12));
-    const size = THREE.MathUtils.clamp(unit * (d.big ? .55 : .42), 16, 64) * pop;
+    const size = Math.max(16, THREE.MathUtils.clamp(unit * (d.big ? .55 : .42), 16, 64) * pop);
     g.save(); g.globalAlpha = Math.min(1, (1 - d.age) * 2.5); g.font = `900 ${size}px Arial`; g.textAlign = 'center'; g.textBaseline = 'bottom';
-    g.lineJoin = 'round'; g.lineWidth = Math.max(3, size * .16); g.strokeStyle = '#151715'; g.strokeText('−' + d.amount, p.x + (d.big ? 0 : size * .3), p.y - 4);
-    g.fillStyle = d.big ? '#ff6b3d' : '#ffd84a'; g.fillText('−' + d.amount, p.x + (d.big ? 0 : size * .3), p.y - 4); g.restore();
+    g.lineJoin = 'round'; g.lineWidth = Math.max(3, size * .16); g.strokeStyle = '#151715'; g.strokeText('−' + d.amount, p.x + (d.big ? 0 : size * .3), p.y - 16);
+    g.fillStyle = d.big ? '#ff6b3d' : '#ffd84a'; g.fillText('−' + d.amount, p.x + (d.big ? 0 : size * .3), p.y - 16); g.restore();
   }
 }
 const YELLOW = '#ffd400', GLOSS = '#fff6b8';
@@ -1753,7 +1837,7 @@ function frame() {
   showLevelGroup();
   if (lastHp > game.hp && motion()) { const flash = document.createElement('div'); flash.className = 'flash'; ui.append(flash); setTimeout(() => flash.remove(), 400); }
   lastHp = game.hp;
-  syncActors(runtime);
+  syncActors(runtime, game.mode === 'pause' ? 0 : dt);
   updatePan(game.mode === 'play' ? dt : 0);
   if (game.mode === 'play') { updateHud(); if ((measureTick -= dt) <= 0) { measureTick = .25; measureControls(); } }
 
@@ -1766,7 +1850,7 @@ function frame() {
   if (game.mode !== 'play' && game.mode !== 'pause') swing = null;
 
   flyProps(dt); syncFlights(); animateGags(dt, runtime); syncHazards(game.mode === 'play' ? dt : 0);
-  animateLeaving(dt, runtime);
+  if (game.mode !== 'pause') animateLeaving(dt, runtime);
   for (const cover of coverMeshes.values()) {
     const w = cover.userData.wobble as number | undefined; if (!w) continue;
     cover.scale.set(1 + Math.sin(w * 30) * w * .05, 1 - Math.sin(w * 30) * w * .04, 1); cover.userData.wobble = Math.max(0, w - dt * 3);
@@ -1779,9 +1863,9 @@ function frame() {
     const d = THUG.depth, half = Math.tan(camera.fov * Math.PI / 360) * d * camera.aspect;
     game.cam = { x: rest.x || pan, z: camera.position.z, half: Math.max(1.2, half - .6) };
   }
+  if (newYear) holiday?.tick(runtime, motion());
   renderer.info.reset();
-  renderer.clear();
-  renderer.render(scene, camera);
+  if (game.mode !== 'menu') { renderer.clear(); renderer.render(scene, camera); }
   drawArm(runtime);
 }
 function resizeCameraShake(dt: number) {
@@ -1805,7 +1889,7 @@ Object.assign(window, {
         const targetCenter = h ? toScreen({ x: (h.min.x + h.max.x) / 2, y: (h.min.y + h.max.y) / 2, z: (h.min.z + h.max.z) / 2 }) : null;
         const corners = h ? [h.min.x, h.max.x].flatMap(x => [h.min.y, h.max.y].flatMap(y => [h.min.z, h.max.z].map(z => toScreen({ x, y, z })))) : [];
         const bounds = h ? { x: Math.min(...corners.map(p => p.x)), y: Math.min(...corners.map(p => p.y)), width: Math.max(...corners.map(p => p.x)) - Math.min(...corners.map(p => p.x)), height: Math.max(...corners.map(p => p.y)) - Math.min(...corners.map(p => p.y)) } : null;
-        return { id: t.id, kind: t.kind, at: clickablePoint(t), center: toScreen(pose(game.level, t, motion())), targetCenter, bounds, world: pose(game.level, t, motion()) };
+        return { id: t.id, kind: t.kind, at: clickablePoint(t, hits), center: toScreen(pose(game.level, t, motion())), targetCenter, bounds, world: pose(game.level, t, motion()) };
       });
     },
     shot(x: number, y: number) {

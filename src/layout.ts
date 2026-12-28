@@ -134,7 +134,8 @@ const bar: LevelLayout = {
     box('doorwall', 'wall', 'background', 6.7, 0, -7.4, 2.6, 3.4, .3, '#4a3f36'),
   ],
   slots: [
-    { x: -2.55, y: 0, z: 2.2, layer: 'foreground', hideX: -2.55, hideY: -1.25, skin: 'walrus' },
+    // Clear the piano lid with the face, even at the bottom of the idle animation.
+    { x: -2.55, y: .34, z: 2.2, layer: 'foreground', hideX: -2.55, hideY: -1.25, skin: 'walrus' },
     { x: -1.1, y: .3, z: -3.15, layer: 'midground', hideX: -1.1, hideY: -.9, skin: 'bulldog' },
     { x: 2.55, y: 0, z: 2.3, layer: 'foreground', hideX: 3.0, hideY: -1.15, skin: 'walrus' },
     { x: 4.6, y: 0, z: -7.85, layer: 'background', hideX: 6.7, hideY: 0, skin: 'bulldog' },

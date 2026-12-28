@@ -1,3 +1,5 @@
+import '@fontsource-variable/golos-text';
+import '@fontsource/russo-one';
 import './style.css';
 import './polish.css';
 

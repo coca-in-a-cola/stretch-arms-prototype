@@ -71,9 +71,9 @@ export const loadProgress = (get: (key: string) => string | null) => { const v2 
 export interface ResultAction { id: 'next' | 'retry' | 'select' | 'menu'; label: string; primary: boolean; }
 /** Result screen buttons: after a win the next level is the main call to action; the last level goes back to the menu. */
 export function resultActions(g: { won: boolean; level: number; progress: Progress }): ResultAction[] {
-  if (g.won && g.level < LAST_LEVEL && g.progress.unlocked > g.level) return [{ id: 'next', label: 'СЛЕДУЮЩИЙ УРОВЕНЬ →', primary: true }, { id: 'retry', label: 'ЕЩЁ РАЗ ↺', primary: false }, { id: 'select', label: 'ВЫБОР УРОВНЯ', primary: false }];
-  if (g.won) return [{ id: 'menu', label: 'В МЕНЮ →', primary: true }, { id: 'retry', label: 'ЕЩЁ РАЗ ↺', primary: false }];
-  return [{ id: 'retry', label: 'ЕЩЁ РАЗ ↗', primary: true }, { id: 'select', label: 'ВЫБОР УРОВНЯ', primary: false }];
+  if (g.won && g.level < LAST_LEVEL && g.progress.unlocked > g.level) return [{ id: 'next', label: 'СЛЕДУЮЩИЙ УРОВЕНЬ', primary: true }, { id: 'retry', label: 'ЕЩЁ РАЗ', primary: false }, { id: 'select', label: 'ВЫБОР УРОВНЯ', primary: false }];
+  if (g.won) return [{ id: 'menu', label: 'В МЕНЮ', primary: true }, { id: 'retry', label: 'ЕЩЁ РАЗ', primary: false }];
+  return [{ id: 'retry', label: 'ЕЩЁ РАЗ', primary: true }, { id: 'select', label: 'ВЫБОР УРОВНЯ', primary: false }];
 }
 /** Stamina for a swing: a punch, a reach for a prop, or a throw of the held prop (heavier costs more). */
 export const costOf = (action: Action, holding: boolean, held?: PropKind | null) => action === 'punch' ? 24 : holding ? (held ? PROPS[held].throw : 10) : REACH_COST;
@@ -110,22 +110,26 @@ export class Game {
   briefings = false; briefing: Briefing | null = null; briefed = new Set<number>(); touch = false; reduced = false;
   constructor(progress = freshProgress(), private save: (p: Progress) => void = () => {}) { this.progress = progress; }
   get layout() { return LEVELS[this.level]; }
+  private get openingTip() {
+    if (this.layout.look === 'bar') return 'Бей задир, когда они выглянут!';
+    return this.touch ? 'Веди палец к краю экрана.' : 'Нажимай A и D, чтобы осмотреть улицу.';
+  }
   get goal() { return this.layout.goal; }
   start(level: number) {
     // Showcase mode: both levels are available, including with older locked saves.
     if (!Number.isInteger(level) || level < 1 || level > LAST_LEVEL) return false;
-    this.level = level; this.hp = 5; this.stamina = 100; this.score = 0; this.combo = 0; this.elapsed = 0; this.held = null; this.actors = []; this.events = []; this.flights = []; this.riffs = 0; this.laundry = 5; this.won = false; this.defeated = 0; this.spawned = 0; this.spawnClock = 0; this.nextId = 1; this.thugClock = 0; this.thugs = 0; this.geysers = []; this.hazards = []; this.hazardClock = 0; this.hazardCount = 0; this.mode = 'play'; this.message = this.layout.look === 'bar' ? 'Бар «Длинные руки». Ведите себя прилично.' : 'Улица большая — крути камеру к краям!';
+    this.level = level; this.hp = 5; this.stamina = 100; this.score = 0; this.combo = 0; this.elapsed = 0; this.held = null; this.actors = []; this.events = []; this.flights = []; this.riffs = 0; this.laundry = 5; this.won = false; this.defeated = 0; this.spawned = 0; this.spawnClock = 0; this.nextId = 1; this.thugClock = 0; this.thugs = 0; this.geysers = []; this.hazards = []; this.hazardClock = 0; this.hazardCount = 0; this.mode = 'play'; this.message = this.openingTip;
     this.ult = { phase: 'none', t: 0, meter: 0, hat: 0 }; this.dogSoak = 0; this.dogLeft = false; this.hatRest = null;
     for (const p of this.layout.props) this.actors.push({ id: this.nextId++, kind: p.kind, x: p.x, y: p.y, z: p.z, layer: layerAt(p.z), age: 0, deadline: Infinity });
     this.layout.friends.forEach((f, plan) => this.actors.push({ id: this.nextId++, kind: 'friend', who: f.who, plan, x: f.x0, y: f.y, z: f.z, layer: layerAt(f.z), age: 0, deadline: Infinity }));
     this.briefing = null;
-    if (this.briefings && !this.briefed.has(level)) { this.briefed.add(level); this.briefing = new Briefing(level, flyersFor(level, this.touch), this.reduced); this.message = 'Глашатай! Читай листовки — или жми ПОНЯЛ.'; }
+    if (this.briefings && !this.briefed.has(level)) { this.briefed.add(level); this.briefing = new Briefing(level, flyersFor(level, this.touch), this.reduced); this.message = 'Читай листовки или нажми «Пропустить».'; }
     else this.spawn();
     this.placeHat(); return true;
   }
   /** The herald tipped his hat and left: the first bully steps out. */
-  private endBriefing() { this.briefing = null; this.message = this.layout.look === 'bar' ? 'Бар «Длинные руки». Ведите себя прилично.' : 'Улица большая — крути камеру к краям!'; this.spawn(); }
-  /** 'ПОНЯЛ' / Esc during the briefing. */
+  private endBriefing() { this.briefing = null; this.message = this.openingTip; this.spawn(); }
+  /** 'Пропустить' / Esc during the briefing. */
   skipBriefing() { if (!this.briefing) return; this.briefing.skip(); if (this.briefing.done) this.endBriefing(); }
   /**
    * A fist landed during the briefing: on the flyer (it tears, next one), on the herald (penalty like any friend; he is
@@ -137,7 +141,7 @@ export class Game {
     if (what === 'herald') {
       if (!b.offend()) { this.message = 'Он и так обижен! Оставь в покое.'; return 'miss'; }
       this.score = Math.max(0, this.score - HERALD.penalty); this.hp = Math.max(0, this.hp - 1); this.combo = 0;
-      this.events.push({ type: 'offend', id: 0, combo: 0, who: 'herald', text: b.line }); this.message = `${b.line} −${HERALD.penalty} и сердце.`;
+      this.events.push({ type: 'offend', id: 0, combo: 0, who: 'herald', text: b.line }); this.message = `${b.line} −${HERALD.penalty} очков и −1 сердце.`;
       if (!this.hp) this.finish(false); return 'protected';
     }
     this.message = 'Бей по листовке — будет следующая.'; return 'miss';
@@ -203,10 +207,9 @@ export class Game {
     const s = slots[slot];
     const hp = ENEMY_HP[s.skin ?? 'cat'];
     const antic = this.spawned % 3 === 2 ? ANTIC.kinds[Math.floor(this.spawned / 3) % ANTIC.kinds.length] : undefined;
-    this.actors.push({ id: this.nextId++, kind: 'enemy', x: s.x, y: s.y, z: s.z, slot, layer: s.layer, age: 0, deadline: deadline + (antic ? ANTIC.len : 0), hp, maxHp: hp, antic });
+    this.actors.push({ id: this.nextId++, kind: 'enemy', x: s.x, y: s.y, z: s.z, slot, skin: s.skin, layer: s.layer, age: 0, deadline: deadline + (antic ? ANTIC.len : 0), hp, maxHp: hp, antic });
     this.spawned++;
     if (!this.dogLeft && !this.actors.some(t => t.kind === 'dog')) for (const dog of dogs) this.actors.push({ id: this.nextId++, kind: 'dog', ...dog, layer: 'midground', age: 0, deadline: Infinity });
-    if (s.skin) this.actors.find(t => t.kind === 'enemy' && t.slot === slot)!.skin = s.skin;
   }
   tick(dt: number) {
     if (this.mode !== 'play') return;
@@ -279,17 +282,17 @@ export class Game {
         t.y = nextSlot.y;
         t.z = nextSlot.z;
         t.layer = nextSlot.layer;
-        if (nextSlot.skin) t.skin = nextSlot.skin;
+        // Keep the original character and its health when changing cover.
         t.age -= advanceAge;
         t.deadline = this.layout.deadline + (t.antic ? ANTIC.len : 0);
         this.events.push({ type: 'advance', id: t.id, combo: this.combo, point: { x: t.x, y: t.y, z: t.z ?? 0 } });
-        this.message = targetLayer === 'foreground' ? 'Задира перебежал к переднему укрытию!' : 'Задира подбирается ближе!';
+        this.message = targetLayer === 'foreground' ? 'Задира совсем близко!' : 'Задира подбирается ближе!';
       } else {
         if (t.age >= t.deadline) {
           t.age = 0;
           t.deadline = this.layout.deadline + (t.antic ? ANTIC.len : 0);
           this.events.push({ type: 'taunt', id: t.id, combo: this.combo, point: { x: t.x, y: t.y, z: t.z ?? 0 } });
-          this.message = t.layer === 'background' ? 'Задира дразнится из глубины!' : 'Задира выглядывает и дразнит!';
+          this.message = t.layer === 'background' ? 'Задира дразнится в окне!' : 'Задира выглядывает и дразнит!';
         }
         break;
       }
@@ -387,7 +390,7 @@ export class Game {
     if (t.mad) { this.message = 'Он и так обижен! Оставь в покое.'; return; }
     const lines = FRIEND_LINES[t.who as FriendKind], text = lines[this.events.length % lines.length];
     this.score = Math.max(0, this.score - FRIEND_PENALTY); this.hp = Math.max(0, this.hp - 1); this.combo = 0; t.mad = FRIEND_MAD;
-    this.events.push({ type: 'offend', id: t.id, combo: 0, who: t.who, text }); this.message = `${text} −${FRIEND_PENALTY} и сердце.`;
+    this.events.push({ type: 'offend', id: t.id, combo: 0, who: t.who, text }); this.message = `${text} −${FRIEND_PENALTY} очков и −1 сердце.`;
     if (!this.hp) this.finish(false);
   }
   /** Pays for a swing up front. Every launched swing costs stamina, whatever it ends up hitting. */
@@ -396,7 +399,7 @@ export class Game {
     if (this.briefing) return true; // punching flyers is free
     if (this.ultActive) { this.message = 'Не до кулаков — идёт ульта!'; return false; }
     const cost = costOf(action, action === 'grab' && this.held !== null, this.held);
-    if (this.stamina < cost) { this.message = 'Выдохни. Руки тоже устают.'; return false; }
+    if (this.stamina < cost) { this.message = 'Мало сил! Подожди немного.'; return false; }
     this.stamina -= cost; return true;
   }
   /** Applies the result of an already-paid swing at whatever the free-aim ray struck first. */
@@ -416,7 +419,7 @@ export class Game {
     if (throwing && thrown && thrown !== 'hat' && (!t || t.kind !== 'enemy') && hit.point) this.rest(thrown, { x: hit.point.x, y: 0, z: hit.point.z });
     if (hit.kind === 'cover' && typeof hit.id === 'string' && this.gag(hit.id, hit.point)) { this.combo = 0; return 'cover'; }
     if (hit.kind === 'cover') { this.combo = 0; this.message = throwing ? 'Бросок в укрытие. Жди, пока высунется!' : 'ТУК! Укрытие. Бей, когда высунется.'; return 'cover'; }
-    if (!t) { this.combo = 0; this.message = hit.kind === 'scenery' ? 'Только стену поцарапал.' : throwing ? 'Бросок в никуда.' : 'Мимо! Чистый промах.'; return 'miss'; }
+    if (!t) { this.combo = 0; this.message = hit.kind === 'scenery' ? 'Только стену поцарапал.' : throwing ? 'Бросок в никуда.' : 'Мимо!'; return 'miss'; }
     if (t.kind === 'dog') { this.dogHit(t); return 'protected'; }
     if (t.kind === 'friend') { this.friendHit(t); return 'protected'; }
     if (t.kind === 'thug') { if (action === 'punch' || throwing) { this.thugKo(t, throwing); return throwing ? 'throw' : 'hit'; } this.combo = 0; this.message = 'Шпану — кулаком!'; return 'miss'; }
@@ -425,7 +428,7 @@ export class Game {
       this.actors = this.actors.filter(v => v.id !== t.id);
       if (action === 'grab' && !throwing) {
         this.held = t.kind; this.stamina = Math.max(0, this.stamina - Math.max(0, PROPS[t.kind].grab - REACH_COST)); // heavy lifting
-        this.message = t.kind === 'hat' ? 'Котелок! Ему явно где-то здесь место…' : PROPS[t.kind].mass >= 4 ? `Ух, ${PROPS[t.kind].name}! Тяжело, но больно.` : 'В руке! Теперь бросай в задиру.'; return 'grab';
+        this.message = t.kind === 'hat' ? 'Котелок! Ему явно где-то здесь место…' : PROPS[t.kind].mass >= 4 ? `Ух, ${PROPS[t.kind].name}! Тяжело, но больно.` : 'Целься в задиру и бросай!'; return 'grab';
       }
       this.score += 25; this.events.push({ type: 'smash', id: t.id, combo: this.combo }); this.message = 'ДЗЫНЬ! Минус реквизит, плюс 25.'; return 'smash';
     }
@@ -501,7 +504,7 @@ export class Game {
   private dogHit(t: Actor) {
     if (t.mad) return;
     this.score = Math.max(0, this.score - 150); this.hp = Math.max(0, this.hp - 1); this.combo = 0; t.mad = FRIEND_MAD;
-    this.events.push({ type: 'dog', id: t.id, combo: 0 }); this.message = 'Пёс — святой! −150 и сердце.'; if (!this.hp) this.finish(false);
+    this.events.push({ type: 'dog', id: t.id, combo: 0 }); this.message = 'Не бей пса! −150 очков и −1 сердце.'; if (!this.hp) this.finish(false);
   }
   /** Damage an enemy: a hurt flash + number while it has HP left (and a stagger), a knockout when it runs out. */
   hurt(t: Actor, amount: number, throwing = false, how?: KoHow) {
@@ -514,7 +517,7 @@ export class Game {
     }
     this.actors = this.actors.filter(v => v.id !== t.id); this.bump(); this.score += (throwing ? 180 : 100) + Math.min(this.combo - 1, 9) * 25; this.defeated++;
     this.events.push({ type: 'ko', id: t.id, combo: this.combo, how: how ?? koStyle(this.defeated) });
-    this.message = throwing ? 'Точный бросок. Нокаут!' : ['Нокаут! Так держать.', 'Вот это размах!', 'Живой нокаут!'][this.combo % 3];
+    this.message = throwing ? 'Точный бросок. Нокаут!' : ['Нокаут! Так держать.', 'Вот это размах!', 'Чистый нокаут!'][this.combo % 3];
     if (this.defeated >= this.goal) this.finish(true);
     return true;
   }
