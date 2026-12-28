@@ -29,7 +29,7 @@ def check_layout(page):
     assert 0 <= p['y'] < p['y'] + p['h'] <= d['height'] + .1, d
     measured = page.evaluate('''() => {
         const d=JSON.parse(document.querySelector('#herald').dataset.geometry), c=document.createElement('canvas').getContext('2d');
-        return d.rows.map(r=>{c.font=`900 ${r.size}px Georgia, serif`;return c.measureText(r.text).width});
+        return d.rows.map(r=>{c.font=r.title ? `400 ${r.size}px "Russo One", Arial, sans-serif` : `600 ${r.size}px "Golos Text Variable", Arial, sans-serif`;return c.measureText(r.text).width});
     }''')
     margin = max(8, p['w'] * .045)
     assert all(w <= p['w'] - margin * 2 + .1 for w in measured), (d, measured)

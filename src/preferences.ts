@@ -1,10 +1,12 @@
 const KEY='long-arms.settings.v1';
 const systemMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let muted=false;
+export let newYear=false;
 let motionOverride:boolean|undefined;
 try {
   const saved:unknown=JSON.parse(localStorage.getItem(KEY)??'null');
   if(typeof saved==='object'&&saved!==null){
+    if('newYear' in saved && saved.newYear===true)newYear=true;
     if('muted' in saved&&typeof saved.muted==='boolean')muted=saved.muted;
     if('reducedMotion' in saved&&typeof saved.reducedMotion==='boolean')motionOverride=saved.reducedMotion;
   }
@@ -102,11 +104,21 @@ export function trickle(on:boolean){
   trickleNodes={src,gain,lfo};
 }
 function save(){
-  try {localStorage.setItem(KEY,JSON.stringify({muted,reducedMotion:motionOverride}));}
+  try {localStorage.setItem(KEY,JSON.stringify({muted,newYear,reducedMotion:motionOverride}));}
   catch {document.querySelector('#settings-note')?.replaceChildren('Настройки действуют до закрытия вкладки.');}
 }
-export function settingsUi(){return `<div class="settings" aria-label="Настройки"><button id="mute" aria-pressed="${muted}">Без звука: ${muted?'да':'нет'}</button><button id="motion" aria-pressed="${reducedMotion()}">Меньше движения: ${reducedMotion()?'да':'нет'}</button><span id="settings-note" role="status"></span></div>`;}
+export function settingsUi(){
+  const toggle = (id: string, label: string, active: boolean) =>
+    `<button id="${id}" aria-pressed="${active}">${label}<i aria-hidden="true"></i></button>`;
+  return `<div class="settings" role="group" aria-label="Настройки">
+    ${toggle('new-year', 'Новый год', newYear)}
+    ${toggle('mute', 'Без звука', muted)}
+    ${toggle('motion', 'Меньше движения', reducedMotion())}
+    <span id="settings-note" role="status"></span>
+  </div>`;
+}
 export function bindSettings(render:()=>void){
+  document.getElementById('new-year')?.addEventListener('click',()=>{newYear=!newYear;save();render();});
   document.getElementById('mute')?.addEventListener('click',()=>{muted=!muted;save();if(!muted){unlockAudio();sound('ui');}render();});
   document.getElementById('motion')?.addEventListener('click',()=>{motionOverride=!reducedMotion();applyMotion();save();render();});
 }
